@@ -91,6 +91,6 @@ public class AffinityShearDistortionModel extends DistortionModel {
 
 	@Override
 	public String toString() {
-		return "AffinityShearDistortionModel [Cx=" + Cx + ", Cy=" + Cy + "]";
+		return "AffinityShearDistortionModel [Cx=" + this.Cx + ", Cy=" + this.Cy + "]";
 	}
 }

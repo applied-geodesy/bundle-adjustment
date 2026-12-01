@@ -85,11 +85,17 @@ public class InteriorOrientation implements Modelable, Iterable<UnknownParameter
 	public Camera getReference() {
 		return this.camera;
 	}
-
+	
 	@Override
 	public String toString() {
-		return "InteriorOrientation [camera=" + camera + ", principlePointX=" + principlePointX + ", principlePointY="
-				+ principlePointY + ", principleDistance=" + principleDistance + "]";
+		return "InteriorOrientation:" 
+				+ System.lineSeparator()
+				+ "camera = " + this.camera 
+				+ System.lineSeparator()
+				+ "x      = " + this.principlePointX.getValue()
+				+ System.lineSeparator()
+				+ "y      = " + this.principlePointY.getValue() 
+				+ System.lineSeparator()
+				+ "c      = " + this.principleDistance.getValue();
 	}
-
 }

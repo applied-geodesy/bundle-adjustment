@@ -141,7 +141,7 @@ public class IORFileReader extends SourceFileReader<Camera> {
 				this.camera = new Camera(camid, r0, this.distortionTypes);
 				this.interiorOrientation = camera.getInteriorOrientation();
 				
-				this.interiorOrientation.getPrincipleDistance().setValue(-c);
+				this.interiorOrientation.getPrincipleDistance().setValue(-c); // correct sign
 				this.interiorOrientation.getPrincipleDistance().setColumn(-1);
 
 				this.interiorOrientation.getPrinciplePointX().setValue(x0);

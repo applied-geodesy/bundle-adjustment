@@ -162,15 +162,15 @@ public class BundleAdjustment {
 			switch (paramType) {
 			case CAMERA_COORDINATE_X:
 			case OBJECT_COORDINATE_X:
-				unknownParameter.setValue(unknownParameter.getValue() + x0);
+				unknownParameter.addValue(x0);
 				break;
 			case CAMERA_COORDINATE_Y:
 			case OBJECT_COORDINATE_Y:
-				unknownParameter.setValue(unknownParameter.getValue() + y0);
+				unknownParameter.addValue(y0);
 				break;
 			case CAMERA_COORDINATE_Z:
 			case OBJECT_COORDINATE_Z:
-				unknownParameter.setValue(unknownParameter.getValue() + z0);
+				unknownParameter.addValue(z0);
 				break;
 			default:
 				break;
@@ -183,15 +183,15 @@ public class BundleAdjustment {
 				switch(paramType) {
 				case CAMERA_COORDINATE_X:
 				case OBJECT_COORDINATE_X:
-					observedParameter.setValue(observedParameter.getValue() + x0);
+					observedParameter.addValue(x0);
 					break;
 				case CAMERA_COORDINATE_Y:
 				case OBJECT_COORDINATE_Y:
-					observedParameter.setValue(observedParameter.getValue() + y0);
+					observedParameter.addValue(y0);
 					break;
 				case CAMERA_COORDINATE_Z:
 				case OBJECT_COORDINATE_Z:
-					observedParameter.setValue(observedParameter.getValue() + z0);
+					observedParameter.addValue(z0);
 					break;
 				default:
 					break;
@@ -452,10 +452,9 @@ public class BundleAdjustment {
 		for (UnknownParameter<?> unknownParameter : this.unknownParameters) {
 			int column = unknownParameter.getColumn();
 			if (column >= 0 && column < Integer.MAX_VALUE) {
-				double value  = unknownParameter.getValue();
 				double dvalue = dx.get(column);
 				maxAbsDx = Math.max(Math.abs(dvalue), maxAbsDx);
-				unknownParameter.setValue(value + dvalue);
+				unknownParameter.addValue(dvalue);
 			}
 		}
 		return maxAbsDx;
