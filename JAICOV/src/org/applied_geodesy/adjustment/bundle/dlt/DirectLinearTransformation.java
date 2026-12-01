@@ -173,10 +173,9 @@ public class DirectLinearTransformation {
 		for (UnknownParameter<?> unknownParameter : coefficients) {
 			int column = unknownParameter.getColumn();
 			if (column >= 0 && column < Integer.MAX_VALUE) {
-				double value  = unknownParameter.getValue();
 				double dvalue = dx.get(column);
 				maxAbsDx = Math.max(Math.abs(dvalue), maxAbsDx);
-				unknownParameter.setValue(value + dvalue);
+				unknownParameter.addValue(dvalue);
 			}
 		}
 		return maxAbsDx;

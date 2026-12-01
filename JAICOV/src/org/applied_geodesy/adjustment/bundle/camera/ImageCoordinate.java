@@ -32,15 +32,12 @@ import org.applied_geodesy.adjustment.bundle.parameter.ParameterType;
 public class ImageCoordinate implements Referenceable<Image>, ObservationParameterGroup<ImageCoordinate> {
 	private final ObjectCoordinate objectCoordinate;
 	private final Image image;
-	private final double corrCoefXY;
+	private double corrCoefXY;
 	
 	private ObservationParameter<ImageCoordinate> x = new ObservationParameter<ImageCoordinate>(ParameterType.IMAGE_COORDINATE_X, this);
 	private ObservationParameter<ImageCoordinate> y = new ObservationParameter<ImageCoordinate>(ParameterType.IMAGE_COORDINATE_Y, this);
 	
 	ImageCoordinate(ObjectCoordinate objectCoordinate, Image image, double xp, double yp, double sigmax, double sigmay, double corrCoefXY) {
-		if (Math.abs(corrCoefXY) >= 1)
-			throw new IllegalArgumentException("Error, correlation coefficient rho(x,y) must be in the open interval (-1 1): " + corrCoefXY);
-		
 		this.objectCoordinate = objectCoordinate;
 		this.image = image;
 		
@@ -50,7 +47,7 @@ public class ImageCoordinate implements Referenceable<Image>, ObservationParamet
 		this.x.setVariance(sigmax * sigmax);
 		this.y.setVariance(sigmay * sigmay);
 		
-		this.corrCoefXY = corrCoefXY;
+		this.setCorrelationCoefficientXY(corrCoefXY);
 	}
 	
 	public ObjectCoordinate getObjectCoordinate() {
@@ -68,15 +65,16 @@ public class ImageCoordinate implements Referenceable<Image>, ObservationParamet
 	public double getCorrelationCoefficientXY() {
 		return this.corrCoefXY;
 	}
+	
+	public void setCorrelationCoefficientXY(double corrCoefXY) {
+		if (Math.abs(corrCoefXY) >= 1)
+			throw new IllegalArgumentException("Error, correlation coefficient rho(x,y) must be in the open interval (-1 1): " + corrCoefXY);
+		this.corrCoefXY = corrCoefXY;
+	}
 
 	@Override
 	public Image getReference() {
 		return this.image;
-	}
-
-	@Override
-	public String toString() {
-		return "ImageCoordinate [name=" + this.objectCoordinate.getName() + ", x=" + this.x.getValue() + ", y=" + this.y.getValue() + ", image=" + this.image.getId() + ", ]";
 	}
 
 	@Override
@@ -101,5 +99,16 @@ public class ImageCoordinate implements Referenceable<Image>, ObservationParamet
 	@Override
 	public final int getNumberOfParameters() {
 		return 2;
+	}
+	
+	@Override
+	public String toString() {
+		return "ImageCoordinate " + this.objectCoordinate.getName()+ ":" 
+				+ System.lineSeparator()
+				+ "x     = " + this.x.getValue()
+				+ System.lineSeparator()
+				+ "y     = " + this.y.getValue()
+				+ System.lineSeparator()
+				+ "image = " + this.image.getId();
 	}
 }

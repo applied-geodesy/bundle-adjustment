@@ -96,6 +96,18 @@ public class ExteriorOrientation implements Referenceable<Image>, Iterable<Unkno
 
 	@Override
 	public String toString() {
-		return "ExteriorOrientation [params=" + this.params + "]";
+		return "ExteriorOrientation Image " + this.image.getId() + ":" 
+				+ System.lineSeparator()
+				+ "X     = " + this.params.get(ParameterType.CAMERA_COORDINATE_X).getValue()
+				+ System.lineSeparator()
+				+ "Y     = " + this.params.get(ParameterType.CAMERA_COORDINATE_Y).getValue()
+				+ System.lineSeparator()
+				+ "Z     = " + this.params.get(ParameterType.CAMERA_COORDINATE_Z).getValue()
+				+ System.lineSeparator()
+				+ "omega = " + this.params.get(ParameterType.CAMERA_OMEGA).getValue()
+				+ System.lineSeparator()
+				+ "kappa = " + this.params.get(ParameterType.CAMERA_KAPPA).getValue()
+				+ System.lineSeparator()
+				+ "phi   = " + this.params.get(ParameterType.CAMERA_PHI).getValue();
 	}
 }

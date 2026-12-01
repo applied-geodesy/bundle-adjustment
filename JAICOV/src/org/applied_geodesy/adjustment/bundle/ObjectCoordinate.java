@@ -32,6 +32,7 @@ import org.applied_geodesy.adjustment.bundle.parameter.UnknownParameter;
 public class ObjectCoordinate implements Iterable<Image> {
 	private final String name;
 	private boolean datum = Boolean.TRUE;
+	private CircularTarget target = null;
 	
 	private UnknownParameter<ObjectCoordinate> x = new UnknownParameter<ObjectCoordinate>(ParameterType.OBJECT_COORDINATE_X, this);
 	private UnknownParameter<ObjectCoordinate> y = new UnknownParameter<ObjectCoordinate>(ParameterType.OBJECT_COORDINATE_Y, this);
@@ -40,10 +41,20 @@ public class ObjectCoordinate implements Iterable<Image> {
 	private Set<Image> images = new LinkedHashSet<Image>();
 	
 	public ObjectCoordinate(String name, double x, double y, double z) {
+		this(name,x,y,z, 0);
+	}
+	
+	public ObjectCoordinate(String name, double x, double y, double z, double radius) {
 		this.name = name;
 		this.x.setValue(x);
 		this.y.setValue(y);
-		this.z.setValue(z);
+		this.z.setValue(z);		
+		this.setCircularTarget(radius);
+	}
+	
+	public ObjectCoordinate(String name, double x, double y, double z, double nx, double ny, double nz, double radius) {
+		this(name,x,y,z,radius);
+		this.target.setNormal(nx, ny, nz);
 	}
 	
 	public String getName() {
@@ -60,6 +71,14 @@ public class ObjectCoordinate implements Iterable<Image> {
 	
 	public UnknownParameter<ObjectCoordinate> getZ() {
 		return this.z;
+	}
+	
+	public CircularTarget setCircularTarget(double radius) {
+		return this.target = new CircularTarget(radius);
+	}
+	
+	public CircularTarget getCircularTarget() {
+		return this.target;
 	}
 	
 	public void removeAll() {
@@ -81,6 +100,10 @@ public class ObjectCoordinate implements Iterable<Image> {
 		return true;
 	}
 	
+	public int numberOfImages() {
+		return this.images.size();
+	}
+	
 	public boolean isDatum() {
 		return this.datum;
 	}
@@ -96,7 +119,15 @@ public class ObjectCoordinate implements Iterable<Image> {
 	
 	@Override
 	public String toString() {
-		return "ObjectCoordinate [name=" + this.name + ", datum=" + this.datum + ", x=" + this.x.getValue() + ", y=" + this.y.getValue() + ", z=" + this.z.getValue() + ", images=" + images.size() + "]";
+		return "ObjectCoordinate " + this.name + ":" 
+				+ System.lineSeparator()
+				+ "X     = " + this.x.getValue()
+				+ System.lineSeparator()
+				+ "Y     = " + this.y.getValue()
+				+ System.lineSeparator()
+				+ "Z     = " + this.z.getValue()
+				+ System.lineSeparator()
+				+ this.target.toString();
 	}
 }
 
