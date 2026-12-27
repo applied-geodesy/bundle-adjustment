@@ -664,8 +664,6 @@ public class BundleAdjustment {
 	}
 	
 	private void prepareUnknownParameters() {
-		Set<ObjectCoordinate> observedCoordinates = new LinkedHashSet<ObjectCoordinate>();
-		
 		for (Camera camera : this.cameras) {		
 			for (Image image : camera) {
 				for (ImageCoordinate imageCoordinate : image) {
@@ -683,10 +681,6 @@ public class BundleAdjustment {
 
 					// add pixel coordinates as observations
 					this.addObservationGroup(imageCoordinate);
-					
-					// add observed coordinates to list to avoid iterating over camera's images
-					if (objectCoordinate.iterator().hasNext())
-						observedCoordinates.add(objectCoordinate);
 				}
 			}
 		}
