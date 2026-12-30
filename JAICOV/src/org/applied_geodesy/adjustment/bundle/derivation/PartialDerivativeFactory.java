@@ -41,10 +41,13 @@ import org.applied_geodesy.adjustment.bundle.camera.distortion.TangentialDistort
 import org.applied_geodesy.adjustment.bundle.camera.distortion.ZernikeDistortionModel;
 import org.applied_geodesy.adjustment.bundle.camera.orientation.ExteriorOrientation;
 import org.applied_geodesy.adjustment.bundle.camera.orientation.InteriorOrientation;
+import org.applied_geodesy.adjustment.bundle.orientation.Orientation;
 import org.applied_geodesy.adjustment.bundle.parameter.DirectlyObservedParameterGroup;
 import org.applied_geodesy.adjustment.bundle.parameter.ObservationParameter;
 import org.applied_geodesy.adjustment.bundle.parameter.ObservationParameterGroup;
 import org.applied_geodesy.adjustment.bundle.parameter.ParameterType;
+import org.applied_geodesy.adjustment.bundle.parameter.RigidBodyGroup;
+import org.applied_geodesy.adjustment.bundle.parameter.RigidBodyOrientation;
 import org.applied_geodesy.adjustment.bundle.parameter.UnknownParameter;
 
 import no.uib.cipr.matrix.DenseMatrix;
@@ -201,6 +204,8 @@ final public class PartialDerivativeFactory {
 			return getPartialDerivativeImageCoordinate(sigma2apriori, NEQ, neq, (ImageCoordinate)observations);
 		else if (observations instanceof ScaleBar)
 			return getPartialDerivativeScaleBar(sigma2apriori, NEQ, neq, (ScaleBar)observations);
+		else if (observations instanceof RigidBodyGroup)
+			return getPartialDerivativeRigidBodyGroup(sigma2apriori, NEQ, neq, (RigidBodyGroup)observations);
 		else if (observations instanceof DirectlyObservedParameterGroup)
 			return getPartialDerivativeDirectlyObservedParameters(sigma2apriori, NEQ, neq, (DirectlyObservedParameterGroup)observations);
 		
@@ -444,6 +449,245 @@ final public class PartialDerivativeFactory {
 		return stackNormalEquationSystem(NEQ, neq, A, P, w, new ArrayList<Integer>(columns), diagonalWeighting);
 	}
 	
+	private static GaussMarkovEquations getPartialDerivativeRigidBodyGroup(double sigma2apriori, UpperSymmPackMatrix NEQ, DenseVector neq, RigidBodyGroup rigidBodyGroup) {
+		RigidBodyOrientation rigidBodyOrientation = rigidBodyGroup.getRigidBodyOrientation();
+		
+		UnknownParameter<Orientation> X0 = rigidBodyOrientation.get(ParameterType.RIGID_BODY_COORDINATE_X);
+		UnknownParameter<Orientation> Y0 = rigidBodyOrientation.get(ParameterType.RIGID_BODY_COORDINATE_Y);
+		UnknownParameter<Orientation> Z0 = rigidBodyOrientation.get(ParameterType.RIGID_BODY_COORDINATE_Z);
+
+		UnknownParameter<Orientation> Omega = rigidBodyOrientation.get(ParameterType.RIGID_BODY_OMEGA);
+		UnknownParameter<Orientation> Phi   = rigidBodyOrientation.get(ParameterType.RIGID_BODY_PHI);
+		UnknownParameter<Orientation> Kappa = rigidBodyOrientation.get(ParameterType.RIGID_BODY_KAPPA);
+				
+		double omega = Omega.getValue();
+		double phi   = Phi.getValue();
+		double kappa = Kappa.getValue();
+		
+    	double cosOmega = Math.cos(omega);
+    	double sinOmega = Math.sin(omega);
+
+    	double cosPhi = Math.cos(phi);
+    	double sinPhi = Math.sin(phi);
+
+    	double cosKappa = Math.cos(kappa);
+    	double sinKappa = Math.sin(kappa);
+
+		// Rotation (Luhmann 2023, Eq. 2.31, p. 62)
+    	double r11 =  cosPhi * cosKappa;
+    	double r12 = -cosPhi * sinKappa;
+    	double r13 =  sinPhi;
+
+    	double r21 =  cosOmega * sinKappa + sinOmega * sinPhi * cosKappa;
+    	double r22 =  cosOmega * cosKappa - sinOmega * sinPhi * sinKappa;
+    	double r23 = -sinOmega * cosPhi;
+
+    	double r31 = sinOmega * sinKappa - cosOmega * sinPhi * cosKappa;
+    	double r32 = sinOmega * cosKappa + cosOmega * sinPhi * sinKappa;
+    	double r33 = cosOmega * cosPhi;
+    	
+    	boolean diagonalWeighting = !rigidBodyGroup.hasFullyPopulatedWeightMatrix();
+		int numberOfRows = rigidBodyGroup.getNumberOfParameters();
+		
+		Matrix P = rigidBodyGroup.getWeightMatrix(sigma2apriori);
+		DenseVector w = new DenseVector(numberOfRows);
+		DenseMatrix A = new DenseMatrix(numberOfRows, neq.size());
+		
+		Set<Integer> columns = new HashSet<Integer>();
+		int row = 0;
+		
+		for (ObservationParameter<? extends UnknownParameter<?>> observedParameter : rigidBodyGroup) {
+			UnknownParameter<?> unknownParameter = observedParameter.getReference();
+			ParameterType parameterType = unknownParameter.getParameterType();
+		
+			ObjectCoordinate objectCoordinate = (ObjectCoordinate)unknownParameter.getReference();
+			UnknownParameter<ObjectCoordinate> X = objectCoordinate.getX();
+			UnknownParameter<ObjectCoordinate> Y = objectCoordinate.getY();
+			UnknownParameter<ObjectCoordinate> Z = objectCoordinate.getZ();
+			
+			double observation = observedParameter.getValue();
+			int column = -1;
+			
+			if (parameterType == ParameterType.OBJECT_COORDINATE_X) {
+				column = X0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 1.0);
+				}
+				
+				column = Y0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Z0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Omega.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Phi.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, Z.getValue()*cosPhi - sinPhi*(X.getValue()*cosKappa - Y.getValue()*sinKappa) );
+				}
+				
+				column = Kappa.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, (X.getValue()*r12 - Y.getValue()*r11));
+				}
+				
+				column = X.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r11);
+				}
+				
+				column = Y.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r12);
+				}
+				
+				column = Z.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r13);
+				}
+				
+				double estimation = X0.getValue() + r11*X.getValue() + r12*Y.getValue() + r13*Z.getValue();
+				w.set(row++, observation - estimation);
+			}
+			
+			else if (parameterType == ParameterType.OBJECT_COORDINATE_Y) {
+				column = X0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Y0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 1.0);
+				}
+				
+				column = Z0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Omega.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, - X.getValue()*r31 - Y.getValue()*r32 - Z.getValue()*r33);
+				}
+				
+				column = Phi.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, sinOmega*(X.getValue()*r11 + Y.getValue()*r12 + Z.getValue()*r13)); 
+				}
+				
+				column = Kappa.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, X.getValue()*r22 - Y.getValue()*r21);
+				}
+				
+				column = X.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r21);
+				}
+				
+				column = Y.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r22);
+				}
+				
+				column = Z.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r23);
+				}
+				
+				double estimation = Y0.getValue() + r21*X.getValue() + r22*Y.getValue() + r23*Z.getValue();
+				w.set(row++, observation - estimation);
+			}
+			
+			else if (parameterType == ParameterType.OBJECT_COORDINATE_Z) {
+				column = X0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Y0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 0.0);
+				}
+				
+				column = Z0.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, 1.0);
+				}
+				
+				column = Omega.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, X.getValue()*r21 + Y.getValue()*r22 + Z.getValue()*r23);
+				}
+				
+				column = Phi.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, -cosOmega*(X.getValue()*r11 + Y.getValue()*r12 + Z.getValue()*r13)); 
+				}
+				
+				column = Kappa.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, X.getValue()*r32 - Y.getValue()*r31);
+				}
+				
+				column = X.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r31);
+				}
+				
+				column = Y.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r32);
+				}
+				
+				column = Z.getColumn();
+				if (column >= 0 && column != Integer.MAX_VALUE) {
+					columns.add(column);
+					A.set(row, column, r33);
+				}
+				
+				double estimation = Z0.getValue() + r31*X.getValue() + r32*Y.getValue() + r33*Z.getValue();
+				w.set(row++, observation - estimation);
+			}
+		}
+		return stackNormalEquationSystem(NEQ, neq, A, P, w, new ArrayList<Integer>(columns), diagonalWeighting);
+	}
+	
 	private static GaussMarkovEquations getPartialDerivativeDirectlyObservedParameters(double sigma2apriori, UpperSymmPackMatrix NEQ, DenseVector neq, DirectlyObservedParameterGroup observedParameterGroup) {
 		boolean diagonalWeighting = !observedParameterGroup.hasFullyPopulatedWeightMatrix();
 
@@ -453,7 +697,7 @@ final public class PartialDerivativeFactory {
 		DenseVector w = new DenseVector(numberOfRows);
 		DenseMatrix A = new DenseMatrix(numberOfRows, neq.size());
 		
-		List<Integer> columns = new ArrayList<Integer>();
+		Set<Integer> columns = new HashSet<Integer>();
 		int row = 0;
 		
 		for (ObservationParameter<? extends UnknownParameter<?>> observedParameter : observedParameterGroup) {
@@ -469,7 +713,7 @@ final public class PartialDerivativeFactory {
 			double observation    = observedParameter.getValue();
 			w.set(row++, observation - parameterValue);
 		}
-		return stackNormalEquationSystem(NEQ, neq, A, P, w, columns, diagonalWeighting);
+		return stackNormalEquationSystem(NEQ, neq, A, P, w, new ArrayList<Integer>(columns), diagonalWeighting);
 	}
 	
 	private static GaussMarkovEquations stackNormalEquationSystem(UpperSymmPackMatrix NEQ, DenseVector neq, Matrix A, Matrix P, DenseVector w, List<Integer> columns, boolean diagonalWeighting) {
