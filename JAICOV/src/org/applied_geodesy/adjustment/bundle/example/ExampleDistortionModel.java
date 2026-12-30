@@ -21,8 +21,6 @@
 
 package org.applied_geodesy.adjustment.bundle.example;
 
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
@@ -48,12 +46,7 @@ import org.applied_geodesy.util.io.reader.aicon.ScaleFileReader;
 
 import no.uib.cipr.matrix.Matrix;
 
-public class ExampleDistortionModel implements PropertyChangeListener {
-
-	@Override
-	public void propertyChange(PropertyChangeEvent evt) {
-		System.out.println("Info: " + evt.getPropertyName() + " " +evt.getOldValue() + " --> " + evt.getNewValue());
-	}
+public class ExampleDistortionModel {
 	
 	public static void main(String[] args) throws Exception {
 		// Prevent warning of (missing) native implementation
@@ -114,7 +107,7 @@ public class ExampleDistortionModel implements PropertyChangeListener {
 			adjustment.add(scaleBar);
 		
 		// Add a listener to get notifications of the adjustment process (not required)
-		adjustment.addPropertyChangeListener(new ExampleDistortionModel());
+		adjustment.addPropertyChangeListener(new AdjustmentPropertyChangeListener());
 		// Select the estimation type, e.g., L2Norm or Simulation
 		adjustment.setEstimationType(EstimationType.L2NORM);
 		// Use NONE, if the dispersion matrix is not required
