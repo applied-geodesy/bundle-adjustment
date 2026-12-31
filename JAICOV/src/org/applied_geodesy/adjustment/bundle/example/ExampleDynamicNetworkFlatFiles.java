@@ -21,8 +21,6 @@
 
 package org.applied_geodesy.adjustment.bundle.example;
 
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Locale;
@@ -57,12 +55,7 @@ import no.uib.cipr.matrix.Matrix;
 import no.uib.cipr.matrix.MatrixEntry;
 import no.uib.cipr.matrix.UpperSPDPackMatrix;
 
-public class ExampleFlatFiles implements PropertyChangeListener {
-
-	@Override
-	public void propertyChange(PropertyChangeEvent evt) {
-		System.out.println("Info: " + evt.getPropertyName() + " " +evt.getOldValue() + " --> " + evt.getNewValue());
-	}
+public class ExampleDynamicNetworkFlatFiles {
 
 	public static void main(String[] args) throws Exception {
 		// Prevent warning of (missing) native implementation
@@ -102,37 +95,45 @@ public class ExampleFlatFiles implements PropertyChangeListener {
 		PHCFileReader phcReader = new PHCFileReader(basepath + ".phc", camera, coordinates);
 		phcReader.readAndImport();
 		
-		// Specify the points, which are used to define the frame datum using a random stochastic model
+		// Adapt stochastic model
 		// !!! This step is not mandatory, just for demonstrations !!!
-		ArrayList<ObservationParameter<? extends UnknownParameter<?>>> observedCoordinates = new ArrayList<ObservationParameter<? extends UnknownParameter<?>>>();
-		// Random stochastic model
-		Random random = new Random();
-		double sigma0 = 0.001;
+		double sigma0 = 3.5;
 		for (Image image : camera) {
 			// Call the images taken from this camera object
 			// and extract the image coordinates
 			for (ImageCoordinate imageCoordinate : image) {
-				// Select corresponding object coordinates
-				ObjectCoordinate objectCoordinate = imageCoordinate.getObjectCoordinate();
-				if (objectCoordinate.getName().length() > 3)
-					objectCoordinate.setDatum(Boolean.FALSE);
-				
-				if (objectCoordinate.isDatum()) {
-					objectCoordinate.setDatum(Boolean.FALSE);
-					
-					ObservationParameter<UnknownParameter<ObjectCoordinate>> obsX = new ObservationParameter<UnknownParameter<ObjectCoordinate>>(objectCoordinate.getX());
-					ObservationParameter<UnknownParameter<ObjectCoordinate>> obsY = new ObservationParameter<UnknownParameter<ObjectCoordinate>>(objectCoordinate.getY());
-					ObservationParameter<UnknownParameter<ObjectCoordinate>> obsZ = new ObservationParameter<UnknownParameter<ObjectCoordinate>>(objectCoordinate.getZ());
-					
-					// If only variances (or standard deviations) are known, simply add the corresponding values directly to the observations to save memory
-					// obsX.setVariance(Math.pow(random.nextGaussian(0, sigma0), 2));
-					// obsY.setVariance(Math.pow(random.nextGaussian(0, sigma0), 2));
-					// obsZ.setVariance(Math.pow(random.nextGaussian(0, sigma0), 2));
-					
-					observedCoordinates.add(obsX);
-					observedCoordinates.add(obsY);
-					observedCoordinates.add(obsZ);
-				}
+				imageCoordinate.getX().setVariance(sigma0*sigma0*imageCoordinate.getX().getVariance());
+				imageCoordinate.getY().setVariance(sigma0*sigma0*imageCoordinate.getY().getVariance());
+			}
+		}
+		
+		// Specify the points, which are used to define the frame datum using a random stochastic model
+		// !!! This step is not mandatory, just for demonstrations !!!
+		ArrayList<ObservationParameter<? extends UnknownParameter<?>>> observedCoordinates = new ArrayList<ObservationParameter<? extends UnknownParameter<?>>>();
+		
+		// Random stochastic model (reproducible)
+		Random random = new Random(0);
+		double sigmaXYZ = 0.5;
+		for (ObjectCoordinate objectCoordinate : coordinates.values()) {
+
+			if (objectCoordinate.getName().length() > 3)
+				objectCoordinate.setDatum(Boolean.FALSE);
+
+			if (objectCoordinate.isDatum()) {
+				objectCoordinate.setDatum(Boolean.FALSE);
+
+				ObservationParameter<UnknownParameter<ObjectCoordinate>> obsX = new ObservationParameter<UnknownParameter<ObjectCoordinate>>(objectCoordinate.getX());
+				ObservationParameter<UnknownParameter<ObjectCoordinate>> obsY = new ObservationParameter<UnknownParameter<ObjectCoordinate>>(objectCoordinate.getY());
+				ObservationParameter<UnknownParameter<ObjectCoordinate>> obsZ = new ObservationParameter<UnknownParameter<ObjectCoordinate>>(objectCoordinate.getZ());
+
+				// If only variances (or standard deviations) are known, simply add the corresponding values directly to the observations to save memory
+				// obsX.setVariance(Math.pow(random.nextGaussian(0, sigmaXYZ), 2));
+				// obsY.setVariance(Math.pow(random.nextGaussian(0, sigmaXYZ), 2));
+				// obsZ.setVariance(Math.pow(random.nextGaussian(0, sigmaXYZ), 2));
+
+				observedCoordinates.add(obsX);
+				observedCoordinates.add(obsY);
+				observedCoordinates.add(obsZ);
 			}
 		}
 
@@ -140,7 +141,7 @@ public class ExampleFlatFiles implements PropertyChangeListener {
 		int size = observedCoordinates.size();
 		DenseMatrix U = new DenseMatrix(size, size);
 		for (MatrixEntry element : U) 
-			element.set(random.nextGaussian(0, sigma0));
+			element.set(random.nextGaussian(0, sigmaXYZ));
 
 		DenseMatrix V = new DenseMatrix(U, Boolean.TRUE);
 		UpperSPDPackMatrix dispersion = new UpperSPDPackMatrix(size);
@@ -160,7 +161,7 @@ public class ExampleFlatFiles implements PropertyChangeListener {
 		
 		
 		// Add a listener to get notifications of the adjustment process (not required)
-		adjustment.addPropertyChangeListener(new ExampleFlatFiles());
+		adjustment.addPropertyChangeListener(new AdjustmentPropertyChangeListener());
 		// Select the estimation type, e.g., L2Norm or Simulation
 		adjustment.setEstimationType(EstimationType.L2NORM);
 		// Use NONE, if the dispersion matrix is not required

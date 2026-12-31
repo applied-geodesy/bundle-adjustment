@@ -44,10 +44,13 @@ import org.applied_geodesy.adjustment.bundle.camera.orientation.ExteriorOrientat
 import org.applied_geodesy.adjustment.bundle.camera.orientation.InteriorOrientation;
 import org.applied_geodesy.adjustment.bundle.derivation.GaussMarkovEquations;
 import org.applied_geodesy.adjustment.bundle.derivation.PartialDerivativeFactory;
+import org.applied_geodesy.adjustment.bundle.orientation.Orientation;
 import org.applied_geodesy.adjustment.bundle.parameter.DirectlyObservedParameterGroup;
 import org.applied_geodesy.adjustment.bundle.parameter.ObservationParameter;
 import org.applied_geodesy.adjustment.bundle.parameter.ObservationParameterGroup;
 import org.applied_geodesy.adjustment.bundle.parameter.ParameterType;
+import org.applied_geodesy.adjustment.bundle.parameter.RigidBodyGroup;
+import org.applied_geodesy.adjustment.bundle.parameter.RigidBodyOrientation;
 import org.applied_geodesy.adjustment.bundle.parameter.UnknownParameter;
 import org.applied_geodesy.adjustment.defect.DefectType;
 import org.applied_geodesy.adjustment.defect.RankDefect;
@@ -80,7 +83,8 @@ public class BundleAdjustment {
 			numberOfUnknownParameters     = 0,
 			numberOfObservations          = 0,
 			numberOfInteriorOrientations  = 0,
-			numberOfDistortionParameters  = 0;
+			numberOfDistortionParameters  = 0,
+			numberOfRigidBodyParameters   = 0;
 
 	private boolean interrupt                    = false,
 			applyAposterioriVarianceOfUnitWeight = true,
@@ -118,6 +122,7 @@ public class BundleAdjustment {
 			int cntX = 0, cntY = 0, cntZ = 0;
 			for (UnknownParameter<?> unknownParameter : this.unknownParameters) {
 				ParameterType paramType = unknownParameter.getParameterType();
+				// !!! RIGID_BODY_COORDINATE_X/Y/Z defines a relative shift and is excluded !!! 
 				switch (paramType) {
 				case CAMERA_COORDINATE_X:
 				case OBJECT_COORDINATE_X:
@@ -159,6 +164,7 @@ public class BundleAdjustment {
 		
 		for (UnknownParameter<?> unknownParameter : this.unknownParameters) {
 			ParameterType paramType = unknownParameter.getParameterType();
+			// !!! RIGID_BODY_COORDINATE_X/Y/Z defines a relative shift and is excluded !!! 
 			switch (paramType) {
 			case CAMERA_COORDINATE_X:
 			case OBJECT_COORDINATE_X:
@@ -259,7 +265,7 @@ public class BundleAdjustment {
 						
 						// in-place solution of NES, i.e., N <-- Qxx, n <-- dx 
 						if (this.invertNormalEquationMatrix == MatrixInversion.REDUCED || this.invertNormalEquationMatrix == MatrixInversion.PRE_ELIMINATION) {
-							int numRows = this.numberOfInteriorOrientations + this.numberOfDistortionParameters + this.objectCoordinates.size() * 3 + this.rankDefect.getDefect();
+							int numRows = this.numberOfInteriorOrientations + this.numberOfDistortionParameters + this.numberOfRigidBodyParameters + this.objectCoordinates.size() * 3 + this.rankDefect.getDefect();
 							// reduced system of equations
 							this.reduceNormalEquationSystem(neq);
 							// in-place solution of NES, i.e., N <-- Qxx, n <-- dx 
@@ -281,7 +287,7 @@ public class BundleAdjustment {
 					else {
 						// Solve Nx = n in-place, i.e., n <-- dx
 						if (this.invertNormalEquationMatrix == MatrixInversion.PRE_ELIMINATION) {
-							int numRows = this.numberOfInteriorOrientations + this.numberOfDistortionParameters + this.objectCoordinates.size() * 3 + this.rankDefect.getDefect();
+							int numRows = this.numberOfInteriorOrientations + this.numberOfDistortionParameters + this.numberOfRigidBodyParameters + this.objectCoordinates.size() * 3 + this.rankDefect.getDefect();
 							// reduced system of equations
 							this.reduceNormalEquationSystem(neq);
 							// in-place solution of NES, i.e., n <-- dx 
@@ -659,11 +665,29 @@ public class BundleAdjustment {
 	}
 	
 	public void add(DirectlyObservedParameterGroup... observedParameterGroups) {
-		for (DirectlyObservedParameterGroup observedParameterGroup : observedParameterGroups)
+		for (DirectlyObservedParameterGroup observedParameterGroup : observedParameterGroups) {
+			if (observedParameterGroup instanceof RigidBodyGroup) {
+				// count unknown transformation parameters
+				RigidBodyGroup rigidBodyGroup = (RigidBodyGroup)observedParameterGroup;
+				RigidBodyOrientation rigidBodyOrientation = rigidBodyGroup.getRigidBodyOrientation();
+				int numberOfUnknownParameters = 0;
+				for (UnknownParameter<Orientation> unknownParameter : rigidBodyOrientation) 
+					numberOfUnknownParameters += unknownParameter.getColumn() == Integer.MAX_VALUE ? 0 : 1;
+				
+				if (numberOfUnknownParameters > observedParameterGroup.getNumberOfParameters())
+					throw new IllegalArgumentException("Error, not enought points to define ridge body frame.");
+			}
 			this.observedParameterGroups.add(observedParameterGroup);
+		}
 	}
 	
 	private void prepareUnknownParameters() {
+		// add coordinates at the beginning of the normal equation system
+		// + coordinates
+		// + interior orientations
+		// + distortion parameters
+		// + transformation parameter of rigid body group
+		// + exterior orientations
 		for (Camera camera : this.cameras) {		
 			for (Image image : camera) {
 				for (ImageCoordinate imageCoordinate : image) {
@@ -681,6 +705,47 @@ public class BundleAdjustment {
 
 					// add pixel coordinates as observations
 					this.addObservationGroup(imageCoordinate);
+				}
+			}
+		}
+		
+		for (ScaleBar scaleBar : this.scaleBars) {
+			ObjectCoordinate objectCoordinateA = scaleBar.getObjectCoordinateA();
+			ObjectCoordinate objectCoordinateB = scaleBar.getObjectCoordinateB();
+			this.objectCoordinates.add(objectCoordinateA);
+			this.objectCoordinates.add(objectCoordinateB);
+
+			// add object coordinates A as unknowns
+			this.addUnknownParameter(objectCoordinateA.getX());
+			this.addUnknownParameter(objectCoordinateA.getY());
+			this.addUnknownParameter(objectCoordinateA.getZ());
+
+			// add object coordinates B as unknowns
+			this.addUnknownParameter(objectCoordinateB.getX());
+			this.addUnknownParameter(objectCoordinateB.getY());
+			this.addUnknownParameter(objectCoordinateB.getZ());
+		}
+		
+		for (DirectlyObservedParameterGroup observedParameterGroup : this.observedParameterGroups) {
+			for (ObservationParameter<? extends UnknownParameter<?>> observedParameter : observedParameterGroup) {
+				UnknownParameter<?> unknownParameter = observedParameter.getReference();
+				ParameterType paramType = unknownParameter.getParameterType();
+				switch(paramType) {
+				case OBJECT_COORDINATE_X:
+				case OBJECT_COORDINATE_Y:
+				case OBJECT_COORDINATE_Z:
+					ObjectCoordinate coordinate = (ObjectCoordinate)unknownParameter.getReference();
+					this.objectCoordinates.add(coordinate);
+					
+					// add unknown object coordinates
+					this.addUnknownParameter(coordinate.getX());
+					this.addUnknownParameter(coordinate.getY());
+					this.addUnknownParameter(coordinate.getZ());
+					
+					break;
+				default:
+					// remaining parameters are added separately
+					break;
 				}
 			}
 		}
@@ -705,11 +770,24 @@ public class BundleAdjustment {
 			}
 		}
 		
+		for (DirectlyObservedParameterGroup observedParameterGroup : this.observedParameterGroups) {
+			if (observedParameterGroup instanceof RigidBodyGroup) {
+				// add transformation parameter of rigid body group
+				RigidBodyGroup rigidBodyGroup = (RigidBodyGroup)observedParameterGroup;
+				RigidBodyOrientation rigidBodyOrientation = rigidBodyGroup.getRigidBodyOrientation();
+				for (UnknownParameter<Orientation> unknownParameter : rigidBodyOrientation) {
+					if (unknownParameter.getColumn() == -1)
+						this.numberOfRigidBodyParameters++;
+					this.addUnknownParameter(unknownParameter);
+				}
+			}
+		}
+		
 		for (Camera camera : this.cameras) {
 			for (Image image : camera) {
 				// add parameters of exterior orientation per image
 				ExteriorOrientation exteriorOrientation = image.getExteriorOrientation();
-				for (UnknownParameter<ExteriorOrientation> unknownParameter : exteriorOrientation)
+				for (UnknownParameter<Orientation> unknownParameter : exteriorOrientation)
 					this.addUnknownParameter(unknownParameter);
 			}
 		}
@@ -717,22 +795,7 @@ public class BundleAdjustment {
 		for (ScaleBar scaleBar : this.scaleBars) {
 			// add row index in design matrix
 			scaleBar.getLength().setRow( this.numberOfObservations++ );
-
-			ObjectCoordinate objectCoordinateA = scaleBar.getObjectCoordinateA();
-			ObjectCoordinate objectCoordinateB = scaleBar.getObjectCoordinateB();
-			this.objectCoordinates.add(objectCoordinateA);
-			this.objectCoordinates.add(objectCoordinateB);
-
-			// add object coordinates A as unknowns
-			this.addUnknownParameter(objectCoordinateA.getX());
-			this.addUnknownParameter(objectCoordinateA.getY());
-			this.addUnknownParameter(objectCoordinateA.getZ());
-
-			// add object coordinates B as unknowns
-			this.addUnknownParameter(objectCoordinateB.getX());
-			this.addUnknownParameter(objectCoordinateB.getY());
-			this.addUnknownParameter(objectCoordinateB.getZ());
-
+			
 			// add scale-bar length as observation
 			this.addObservationGroup(scaleBar);
 		}
@@ -745,20 +808,17 @@ public class BundleAdjustment {
 				case OBJECT_COORDINATE_X:
 				case OBJECT_COORDINATE_Y:
 				case OBJECT_COORDINATE_Z:
-					ObjectCoordinate coordinate = (ObjectCoordinate)unknownParameter.getReference();
-					this.objectCoordinates.add(coordinate);
-					
+					// coordinates are already added
 					break;
 				default:
+					// add unknown parameter
+					this.addUnknownParameter(unknownParameter);
 					break;
 				}
-				
-				// add unknown parameter
-				this.addUnknownParameter(unknownParameter);
-				
 				// add row index in design matrix
 				observedParameter.setRow( this.numberOfObservations++ );
 			}
+			
 			// add directly observed parameters
 			this.addObservationGroup(observedParameterGroup);
 		}
@@ -767,6 +827,7 @@ public class BundleAdjustment {
 
 		// re-number 
 		int numberOfDatumConditions = this.rankDefect.getDefect();
+
 		if (numberOfDatumConditions > 0) {
 			for (UnknownParameter<?> unknownParameter : this.unknownParameters) {
 				unknownParameter.setColumn(unknownParameter.getColumn() + numberOfDatumConditions);
@@ -788,7 +849,7 @@ public class BundleAdjustment {
 		for (ObservationParameterGroup<?> observations : this.observationGroups) {
 			PartialDerivativeFactory.getPartialDerivative(this.sigma2apriori, N, n, observations);
 		}
-
+		
 		this.addDatumConditionRows(N);
 		
 		if (this.deriveFirstAdaptedDampingValue) {
@@ -851,88 +912,107 @@ public class BundleAdjustment {
 				return;
 		
 		for (DirectlyObservedParameterGroup observedParameterGroup : this.observedParameterGroups) {
-			for (ObservationParameter<? extends UnknownParameter<?>> observedParameter : observedParameterGroup) {
-				ParameterType paramType = observedParameter.getParameterType();
-				switch(paramType) {
+			// check transformation parameters (if applicable)
+			if (observedParameterGroup instanceof RigidBodyGroup) {
+				RigidBodyGroup rigidBodyGroup = (RigidBodyGroup)observedParameterGroup;
 				
-				case CAMERA_OMEGA:
-					this.rankDefect.setRotationX(DefectType.FIXED);
-					break;
-				case CAMERA_PHI:
-					this.rankDefect.setRotationY(DefectType.FIXED);
-					break;
-				case CAMERA_KAPPA:
-					this.rankDefect.setRotationZ(DefectType.FIXED);
-					break;
-				default:
-					break;
-				}
-				
-				if (!this.rankDefect.estimateRotationX() && !this.rankDefect.estimateRotationY() && !this.rankDefect.estimateRotationZ())
-					break;
-			}
-		}
-		
-		for (DirectlyObservedParameterGroup observedParameterGroup : this.observedParameterGroups) {
-			for (ObservationParameter<? extends UnknownParameter<?>> observedParameter : observedParameterGroup) {
-				ParameterType paramType = observedParameter.getParameterType();
-				switch(paramType) {
-				case CAMERA_COORDINATE_X:
-				case OBJECT_COORDINATE_X:
-					countKnownX++;
-					break;
-				case CAMERA_COORDINATE_Y:
-				case OBJECT_COORDINATE_Y:
-					countKnownY++;
-					break;
-				case CAMERA_COORDINATE_Z:
-				case OBJECT_COORDINATE_Z:
-					countKnownZ++;
-					break;
-				case CAMERA_OMEGA:
-					this.rankDefect.setRotationX(DefectType.FIXED);
-					break;
-				case CAMERA_PHI:
-					this.rankDefect.setRotationY(DefectType.FIXED);
-					break;
-				case CAMERA_KAPPA:
-					this.rankDefect.setRotationZ(DefectType.FIXED);
-					break;
-				default:
-					break;
-				}
-				
-				// theoretical condition for shift
-				if (this.rankDefect.estimateTranslationX() && countKnownX > 0)
-					this.rankDefect.setTranslationX(DefectType.FIXED);
-				if (this.rankDefect.estimateTranslationY() && countKnownY > 0)
-					this.rankDefect.setTranslationY(DefectType.FIXED);
-				if (this.rankDefect.estimateTranslationZ() && countKnownZ > 0)
-					this.rankDefect.setTranslationZ(DefectType.FIXED);
-				
-				// theoretical condition for scaling
-				if (!hasScaleBars && (countKnownX >= 2 || countKnownY >= 2 || countKnownZ >= 2))
+				if (rigidBodyGroup.getNumberOfParameters() >= 2)
 					this.rankDefect.setScale(DefectType.FIXED);
+				
+				RigidBodyOrientation rigidBodyOrientation = rigidBodyGroup.getRigidBodyOrientation();
+				for (UnknownParameter<Orientation> unknownParameter : rigidBodyOrientation) {
+					ParameterType paramType = unknownParameter.getParameterType();
+					if (unknownParameter.getColumn() == Integer.MAX_VALUE) {
+						switch(paramType) {
 
-				// theoretical condition for rotation
-				if (this.rankDefect.estimateRotationX() && countKnownY >= 2 && countKnownZ >= 2)
-					this.rankDefect.setRotationX(DefectType.FIXED);
-				if (this.rankDefect.estimateRotationY() && countKnownX >= 2 && countKnownZ >= 2)
-					this.rankDefect.setRotationY(DefectType.FIXED);
-				if (this.rankDefect.estimateRotationZ() && countKnownX >= 2 && countKnownY >= 2)
-					this.rankDefect.setRotationZ(DefectType.FIXED);
-				
-				if (countKnownX > 0 && countKnownY > 0 && countKnownZ > 0 && 
-						(hasScaleBars && countKnownX + countKnownY + countKnownZ >= 6 || !hasScaleBars && countKnownX + countKnownY + countKnownZ >= 7)) {
-					this.rankDefect.setRotationX(DefectType.FIXED);
-					this.rankDefect.setRotationY(DefectType.FIXED);
-					this.rankDefect.setRotationZ(DefectType.FIXED);
+						case RIGID_BODY_COORDINATE_X:
+							this.rankDefect.setTranslationX(DefectType.FIXED);
+							break;
+						case RIGID_BODY_COORDINATE_Y:
+							this.rankDefect.setTranslationY(DefectType.FIXED);
+							break;
+						case RIGID_BODY_COORDINATE_Z:
+							this.rankDefect.setTranslationZ(DefectType.FIXED);
+							break;
+
+						case RIGID_BODY_OMEGA:
+							this.rankDefect.setRotationX(DefectType.FIXED);
+							break;
+						case RIGID_BODY_PHI:
+							this.rankDefect.setRotationY(DefectType.FIXED);
+							break;
+						case RIGID_BODY_KAPPA:
+							this.rankDefect.setRotationZ(DefectType.FIXED);
+							break;
+							
+						default:
+							break;
+						}
+					}
 				}
-				
-				if (!this.rankDefect.estimateTranslationX() && !this.rankDefect.estimateTranslationY() && !this.rankDefect.estimateTranslationZ() &&
-						!this.rankDefect.estimateRotationX() && !this.rankDefect.estimateRotationY() && !this.rankDefect.estimateRotationZ() &&
-						!this.rankDefect.estimateScale())
+			}
+			else {
+				// check observations
+				for (ObservationParameter<? extends UnknownParameter<?>> observedParameter : observedParameterGroup) {				
+					ParameterType paramType = observedParameter.getParameterType();
+					switch(paramType) {
+					case CAMERA_COORDINATE_X:
+					case OBJECT_COORDINATE_X:
+						countKnownX++;
 						break;
+					case CAMERA_COORDINATE_Y:
+					case OBJECT_COORDINATE_Y:
+						countKnownY++;
+						break;
+					case CAMERA_COORDINATE_Z:
+					case OBJECT_COORDINATE_Z:
+						countKnownZ++;
+						break;
+					case CAMERA_OMEGA:
+						this.rankDefect.setRotationX(DefectType.FIXED);
+						break;
+					case CAMERA_PHI:
+						this.rankDefect.setRotationY(DefectType.FIXED);
+						break;
+					case CAMERA_KAPPA:
+						this.rankDefect.setRotationZ(DefectType.FIXED);
+						break;
+					default:
+						break;
+					}
+
+					// theoretical condition for shift
+					if (this.rankDefect.estimateTranslationX() && countKnownX > 0)
+						this.rankDefect.setTranslationX(DefectType.FIXED);
+					if (this.rankDefect.estimateTranslationY() && countKnownY > 0)
+						this.rankDefect.setTranslationY(DefectType.FIXED);
+					if (this.rankDefect.estimateTranslationZ() && countKnownZ > 0)
+						this.rankDefect.setTranslationZ(DefectType.FIXED);
+
+					// theoretical condition for scaling
+					if (!hasScaleBars && (countKnownX >= 2 || countKnownY >= 2 || countKnownZ >= 2))
+						this.rankDefect.setScale(DefectType.FIXED);
+
+					// theoretical condition for rotation
+					if (this.rankDefect.estimateRotationX() && countKnownY >= 2 && countKnownZ >= 2)
+						this.rankDefect.setRotationX(DefectType.FIXED);
+					if (this.rankDefect.estimateRotationY() && countKnownX >= 2 && countKnownZ >= 2)
+						this.rankDefect.setRotationY(DefectType.FIXED);
+					if (this.rankDefect.estimateRotationZ() && countKnownX >= 2 && countKnownY >= 2)
+						this.rankDefect.setRotationZ(DefectType.FIXED);
+
+					if (countKnownX > 0 && countKnownY > 0 && countKnownZ > 0 && 
+							(hasScaleBars && countKnownX + countKnownY + countKnownZ >= 6 || !hasScaleBars && countKnownX + countKnownY + countKnownZ >= 7)) {
+						this.rankDefect.setRotationX(DefectType.FIXED);
+						this.rankDefect.setRotationY(DefectType.FIXED);
+						this.rankDefect.setRotationZ(DefectType.FIXED);
+					}
+
+					if (!this.rankDefect.estimateTranslationX() && !this.rankDefect.estimateTranslationY() && !this.rankDefect.estimateTranslationZ() &&
+							!this.rankDefect.estimateRotationX() && !this.rankDefect.estimateRotationY() && !this.rankDefect.estimateRotationZ() &&
+							!this.rankDefect.estimateScale())
+						break;
+				}
 			}
 		}
 		
@@ -1110,6 +1190,14 @@ public class BundleAdjustment {
 	}
 	
 	/**
+	 * Returns a collection of the (directly) observed parameter groups
+	 * @return groups
+	 */
+	public Collection<DirectlyObservedParameterGroup> getDirectlyObservedParameterGroups() {
+		return this.observedParameterGroups;
+	}
+	
+	/**
 	 * Defines the result writer to export specific adjustment results
 	 * @param adjustmentResultWriter
 	 */
@@ -1220,9 +1308,9 @@ public class BundleAdjustment {
 		DenseVector n = neq.getVector();
 		
 		ExteriorOrientation exteriorOrientation = image.getExteriorOrientation();
-		List<UnknownParameter<ExteriorOrientation>> unknownExteriorOrientation = new ArrayList<UnknownParameter<ExteriorOrientation>>(6);
+		List<UnknownParameter<Orientation>> unknownExteriorOrientation = new ArrayList<UnknownParameter<Orientation>>(6);
 		
-		for (UnknownParameter<ExteriorOrientation> unknownParameter : exteriorOrientation) {
+		for (UnknownParameter<Orientation> unknownParameter : exteriorOrientation) {
 			if (unknownParameter.getColumn() < 0 || unknownParameter.getColumn() == Integer.MAX_VALUE)
 				continue;
 			unknownExteriorOrientation.add(unknownParameter);
@@ -1235,11 +1323,11 @@ public class BundleAdjustment {
 		UpperSymmPackMatrix N22 = new UpperSymmPackMatrix(unknownExteriorOrientation.size());
 		DenseVector n2 = new DenseVector(N22.numRows());
 		for (int rowN22 = 0; rowN22 < N22.numRows(); rowN22++) {
-			UnknownParameter<ExteriorOrientation> unknownParameterRow = unknownExteriorOrientation.get(rowN22);
+			UnknownParameter<Orientation> unknownParameterRow = unknownExteriorOrientation.get(rowN22);
 			int rowN = unknownParameterRow.getColumn();
 			
 			for (int columnN22 = rowN22; columnN22 < N22.numColumns(); columnN22++) {
-				UnknownParameter<ExteriorOrientation> unknownParameterColumn = unknownExteriorOrientation.get(columnN22);
+				UnknownParameter<Orientation> unknownParameterColumn = unknownExteriorOrientation.get(columnN22);
 				int columnN = unknownParameterColumn.getColumn();
 				
 				N22.set(rowN22, columnN22, N.get(rowN, columnN));
@@ -1255,7 +1343,7 @@ public class BundleAdjustment {
 			// Pre-preperation for extracting eliminated parameters from reduced system
 			// save inverted block matrix and dx = inv(N22)*n2 --> N and n
 			for (int rowN22 = 0; rowN22 < N22.numRows(); rowN22++) {
-				UnknownParameter<ExteriorOrientation> unknownParameterRow = unknownExteriorOrientation.get(rowN22);
+				UnknownParameter<Orientation> unknownParameterRow = unknownExteriorOrientation.get(rowN22);
 				int rowN = unknownParameterRow.getColumn();
 				double nr = n2.get(rowN22);
 
@@ -1265,7 +1353,7 @@ public class BundleAdjustment {
 				n.add(rowN, diagValN22 * nr);
 
 				for (int columnN22 = rowN22 + 1; columnN22 < N22.numColumns(); columnN22++) {
-					UnknownParameter<ExteriorOrientation> unknownParameterColumn = unknownExteriorOrientation.get(columnN22);
+					UnknownParameter<Orientation> unknownParameterColumn = unknownExteriorOrientation.get(columnN22);
 					int columnN = unknownParameterColumn.getColumn();
 					double nc = n2.get(columnN22);
 
@@ -1367,9 +1455,9 @@ public class BundleAdjustment {
 		DenseVector n = neq.getVector();
 		
 		ExteriorOrientation exteriorOrientation = image.getExteriorOrientation();
-		List<UnknownParameter<ExteriorOrientation>> unknownExteriorOrientation = new ArrayList<UnknownParameter<ExteriorOrientation>>(6);
+		List<UnknownParameter<Orientation>> unknownExteriorOrientation = new ArrayList<UnknownParameter<Orientation>>(6);
 		
-		for (UnknownParameter<ExteriorOrientation> unknownParameter : exteriorOrientation) {
+		for (UnknownParameter<Orientation> unknownParameter : exteriorOrientation) {
 			if (unknownParameter.getColumn() < 0 || unknownParameter.getColumn() == Integer.MAX_VALUE)
 				continue;
 			unknownExteriorOrientation.add(unknownParameter);
@@ -1378,11 +1466,11 @@ public class BundleAdjustment {
 		UpperSymmPackMatrix invN22 = new UpperSymmPackMatrix(unknownExteriorOrientation.size());
 		DenseVector dx2 = new DenseVector(invN22.numRows());
 		for (int rowN22 = 0; rowN22 < invN22.numRows(); rowN22++) {
-			UnknownParameter<ExteriorOrientation> unknownParameterRow = unknownExteriorOrientation.get(rowN22);
+			UnknownParameter<Orientation> unknownParameterRow = unknownExteriorOrientation.get(rowN22);
 			int rowN = unknownParameterRow.getColumn();
 			
 			for (int columnN22 = rowN22; columnN22 < invN22.numColumns(); columnN22++) {
-				UnknownParameter<ExteriorOrientation> unknownParameterColumn = unknownExteriorOrientation.get(columnN22);
+				UnknownParameter<Orientation> unknownParameterColumn = unknownExteriorOrientation.get(columnN22);
 				int columnN = unknownParameterColumn.getColumn();
 				
 				invN22.set(rowN22, columnN22, N.get(rowN, columnN));
@@ -1439,7 +1527,7 @@ public class BundleAdjustment {
 		}
 
 		for (int rowDx = 0; rowDx < dx2.size(); rowDx++) {
-			UnknownParameter<ExteriorOrientation> unknownParameterRow = unknownExteriorOrientation.get(rowDx);
+			UnknownParameter<Orientation> unknownParameterRow = unknownExteriorOrientation.get(rowDx);
 			int rowN = unknownParameterRow.getColumn();
 			n.set(rowN, dx2.get(rowDx));
 		}

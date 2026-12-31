@@ -23,66 +23,80 @@ package org.applied_geodesy.adjustment.bundle.parameter;
 
 public enum ParameterType {
 	
-	/** Bildhauptpunkt x **/
+	/** Pricipal point x **/
 	PRINCIPAL_POINT_X(111),
-	/** Bildhauptpunkt y **/
+	/** Pricipal point y **/
 	PRINCIPAL_POINT_Y(112),
-	/** Brennweite c **/
+	/** Pricipal distance c **/
 	PRINCIPAL_DISTANCE(113),
 	
-	/** Polynomkoeffizient der radial-symmetrischen Verzeichnung Ai **/
+	/** Polynomial coefficient of the radially symmetric distortion Ai **/
 	RADIAL_POLYNOMIAL_A(121),
 	
-	/** Radial-asymmetrische und tangentiale Verzeichnung Bi **/
+	/** Radial-asymmetric and tangential distortion Bi **/
 	TANGENTIAL_POLYNOMIAL_B(131),
-	/** Radial-asymmetrische und tangentiale Verzeichnung Bx **/
+	/** Radial-asymmetric and tangential distortion Bx **/
 	TANGENTIAL_DISTORTION_Bx(132),
-	/** Radial-asymmetrische und tangentiale Verzeichnung By **/
+	/** Radial-asymmetric and tangential distortion By **/
 	TANGENTIAL_DISTORTION_By(133),
 	
-	/** Affinitaet und Scherung Cx **/
+	/** Affinity and shear Cx **/
 	AFFINITY_AND_SHEAR_Cx(141),
-	/** Affinitaet und Scherung Cy **/
+	/** Affinity and shear Cy **/
 	AFFINITY_AND_SHEAR_Cy(142),
 	
-	/** Polynomkoeffizient der streckenabhaenigen Verzeichnung Di **/
+	/** Polynomial coefficient of the distance-dependent distortion Di **/
 	DISTANCE_POLYNOMIAL_D(151),
 	
-	/** Polynomkoeffizient fuer Zernike-basierte Verzeichnung in X **/
+	/** Polynomial coefficient for Zernike-based distortion in X **/
 	ZERNIKE_POLYNOMIAL_X(161),
-	/** Polynomkoeffizient fuer Zernike-basierte Verzeichnung in Y **/
+	/** Polynomial coefficient for Zernike-based distortion in Y **/
 	ZERNIKE_POLYNOMIAL_Y(162),
-	/** Polynomkoeffizient fuer Zernike-basierte Verzeichnung Zi als Potentialfunktion **/
+	/** Polynomial coefficient for Zernike-based distortion Zi (defined as potential function) **/
 	ZERNIKE_POLYNOMIAL_Z(163),
 	
-	/** Koordinate der Kamera X0 **/
+	/** Coordinate of camera position X0 **/
 	CAMERA_COORDINATE_X(251),
-	/** Koordinate der Kamera Y0 **/
+	/** Coordinate of camera position Y0 **/
 	CAMERA_COORDINATE_Y(252),
-	/** Koordinate der Kamera X0 **/
+	/** Coordinate of camera position Z0 **/
 	CAMERA_COORDINATE_Z(253),
 	
-	/** Drehwinkel der Kamera Omega **/
+	/** Orientation of camera Omega **/
 	CAMERA_OMEGA(261),
-	/** Drehwinkel der Kamera Phi **/
+	/** Orientation of camera Phi **/
 	CAMERA_PHI(262),
-	/** Drehwinkel der Kamera Kappa **/
+	/** Orientation of camera Kappa **/
 	CAMERA_KAPPA(263),
 	
-	/** Koordinate des Objektpunktes X **/
+	/** Coordinate of object point X **/
 	OBJECT_COORDINATE_X(311),
-	/** Koordinate des Objektpunktes Y **/
+	/** Coordinate of object point Y **/
 	OBJECT_COORDINATE_Y(312),
-	/** Koordinate des Objektpunktes Z **/
+	/** Coordinate of object point Z **/
 	OBJECT_COORDINATE_Z(313),
 	
-	/** Koordinate des Bildpunktes xP **/
+	/** Coordinate of planar image point xP **/
 	IMAGE_COORDINATE_X(411),
-	/** Koordinate des Bildpunktes yP **/
+	/** Coordinate of planar image point yP **/
 	IMAGE_COORDINATE_Y(412),
 	
-	/** Massstab s **/
+	/** Scale bar s **/
 	SCALE_BAR_LENGTH(511),
+	
+	/** Coordinate of rigid body shift dX **/
+	RIGID_BODY_COORDINATE_X(711),
+	/** Coordinate of rigid body shift dY **/
+	RIGID_BODY_COORDINATE_Y(712),
+	/** Coordinate of rigid body shift dZ **/
+	RIGID_BODY_COORDINATE_Z(713),
+	
+	/** Orientation of rigid body Omega **/
+	RIGID_BODY_OMEGA(721),
+	/** Orientation of rigid body Phi **/
+	RIGID_BODY_PHI(722),
+	/** Orientation of rigid body Kappa **/
+	RIGID_BODY_KAPPA(723),
 	
 	/** DLT Parameter **/
 	DIRECT_LINEAR_TRANSFORMATION_B11(611),

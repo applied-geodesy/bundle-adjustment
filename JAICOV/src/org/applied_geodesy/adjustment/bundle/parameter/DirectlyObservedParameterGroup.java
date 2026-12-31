@@ -38,15 +38,15 @@ public class DirectlyObservedParameterGroup implements ObservationParameterGroup
 	private Set<ObservationParameter<? extends UnknownParameter<?>>> observedParameters;
 	private UpperSPDPackMatrix weightMatrix = null;
 	private double sigma2apriori = -1;
-	
-	public DirectlyObservedParameterGroup(List<ObservationParameter<? extends UnknownParameter<?>>> observedParameters) throws IllegalArgumentException {
+
+	public DirectlyObservedParameterGroup(List<? extends ObservationParameter<? extends UnknownParameter<?>>> observedParameters) throws IllegalArgumentException {
 		this.observedParameters = new LinkedHashSet<ObservationParameter<? extends UnknownParameter<?>>>(observedParameters);
 		
 		if (observedParameters.size() != this.getNumberOfParameters())
 			throw new IllegalArgumentException("Error, array contains duplicate observations.");
 	}
 	
-	public DirectlyObservedParameterGroup(UpperSPDPackMatrix dispersionMatrix, List<ObservationParameter<? extends UnknownParameter<?>>> observedParameters) throws IllegalArgumentException {	
+	public DirectlyObservedParameterGroup(UpperSPDPackMatrix dispersionMatrix, List<? extends ObservationParameter<? extends UnknownParameter<?>>> observedParameters) throws IllegalArgumentException {	
 		this(observedParameters);
 		
 		if (dispersionMatrix.numColumns() != this.getNumberOfParameters())
@@ -94,9 +94,9 @@ public class DirectlyObservedParameterGroup implements ObservationParameterGroup
 	public int getNumberOfParameters() {
 		return this.observedParameters.size();
 	}
-
+	
 	@Override
 	public Iterator<ObservationParameter<? extends UnknownParameter<?>>> iterator() {
-		return observedParameters.iterator();
+		return this.observedParameters.iterator();
 	}
 }
