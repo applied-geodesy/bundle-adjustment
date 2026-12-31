@@ -21,7 +21,10 @@
 
 package org.applied_geodesy.adjustment.bundle.util;
 
+import java.util.Map;
+
 import org.applied_geodesy.adjustment.MathExtension;
+import org.applied_geodesy.adjustment.MathExtension.EulerAngleConventionType;
 import org.applied_geodesy.adjustment.bundle.CircularTarget;
 import org.applied_geodesy.adjustment.bundle.ObjectCoordinate;
 import org.applied_geodesy.adjustment.bundle.camera.Camera;
@@ -29,6 +32,8 @@ import org.applied_geodesy.adjustment.bundle.camera.Image;
 import org.applied_geodesy.adjustment.bundle.camera.ImageCoordinate;
 import org.applied_geodesy.adjustment.bundle.camera.orientation.ExteriorOrientation;
 import org.applied_geodesy.adjustment.bundle.camera.orientation.InteriorOrientation;
+import org.applied_geodesy.adjustment.bundle.orientation.Orientation;
+import org.applied_geodesy.adjustment.bundle.orientation.Orientation.TYPE;
 import org.applied_geodesy.adjustment.bundle.parameter.ParameterType;
 
 import no.uib.cipr.matrix.DenseMatrix;
@@ -36,6 +41,7 @@ import no.uib.cipr.matrix.DenseVector;
 import no.uib.cipr.matrix.Matrix;
 import no.uib.cipr.matrix.NotConvergedException;
 import no.uib.cipr.matrix.SVD;
+import no.uib.cipr.matrix.SymmPackEVD;
 import no.uib.cipr.matrix.UpperSymmPackMatrix;
 import no.uib.cipr.matrix.Vector;
 
@@ -376,6 +382,161 @@ public class Utilities {
 	    
 	    return new Ellipse(major, minor, phi, eccx, eccy);
 	}
-
+	
+	
+	public static Orientation getRigidBodyOrientation(Map<String, ObjectCoordinate> src, Map<String, ObjectCoordinate> trg) throws IllegalArgumentException, NotConvergedException {	
+		int dim = 3;
+		
+		double x0 = 0, y0 = 0, z0 = 0;
+		double X0 = 0, Y0 = 0, Z0 = 0;
+		int nop = 0;
+		for (ObjectCoordinate pointTrg : trg.values()) {
+			if (!src.containsKey(pointTrg.getName()))
+				continue;
+			
+			ObjectCoordinate pointSrc = src.get(pointTrg.getName());
+			
+			x0 += pointSrc.getX().getValue();
+			y0 += pointSrc.getY().getValue();
+			z0 += pointSrc.getZ().getValue();
+			
+			X0 += pointTrg.getX().getValue();
+			Y0 += pointTrg.getY().getValue();
+			Z0 += pointTrg.getZ().getValue();
+			
+			nop++;
+		}
+		
+		if (nop <= 0)
+			throw new IllegalArgumentException("Error, the number of points is zero.");
+		
+		x0 /= nop;
+		y0 /= nop;
+		z0 /= nop;
+		
+		X0 /= nop;
+		Y0 /= nop;
+		Z0 /= nop;
+		
+		DenseMatrix S = new DenseMatrix(3,3);
+		
+		for (ObjectCoordinate pointTrg : trg.values()) {
+			if (!src.containsKey(pointTrg.getName()))
+				continue;
+			
+			ObjectCoordinate pointSrc = src.get(pointTrg.getName());
+			
+			double xk = pointSrc.getX().getValue();
+			double yk = pointSrc.getY().getValue();
+			double zk = pointSrc.getZ().getValue();
+			
+			double Xk = pointTrg.getX().getValue();
+			double Yk = pointTrg.getY().getValue();
+			double Zk = pointTrg.getZ().getValue();
+			
+			for (int i = 0; i < dim; i++) {
+				double ds = 0;
+				
+				if (i==0)
+					ds = xk - x0; 
+				else if (i==1)
+					ds = yk - y0;
+				else 
+					ds = zk - z0;
+				
+				for (int j = 0; j < dim; j++) {
+					double dt = 0;
+					
+					if (j==0)
+						dt = Xk - X0; 
+					else if (j==1)
+						dt = Yk - Y0;
+					else 
+						dt = Zk - Z0;
+					
+					S.add(i,j, ds * dt);
+				}
+			}			
+		}
+		
+		UpperSymmPackMatrix N = new UpperSymmPackMatrix(4);
+		N.set(0,0, S.get(0,0)+S.get(1,1)+S.get(2,2));
+		N.set(0,1, S.get(1,2)-S.get(2,1));
+		N.set(0,2, S.get(2,0)-S.get(0,2));
+		N.set(0,3, S.get(0,1)-S.get(1,0));
+		
+		//N.set(1,0, S.get(1,2)-S.get(2,1));
+		N.set(1,1, S.get(0,0)-S.get(1,1)-S.get(2,2));
+		N.set(1,2, S.get(0,1)+S.get(1,0));
+		N.set(1,3, S.get(2,0)+S.get(0,2));
+		
+		//N.set(2,0, S.get(2,0)-S.get(0,2));
+		//N.set(2,1, S.get(0,1)+S.get(1,0));
+		N.set(2,2,-S.get(0,0)+S.get(1,1)-S.get(2,2));
+		N.set(2,3, S.get(1,2)+S.get(2,1));
+		
+		//N.set(3,0, S.get(0,1)-S.get(1,0));
+		//N.set(3,1, S.get(2,0)+S.get(0,2));
+		//N.set(3,2, S.get(1,2)+S.get(2,1));
+		N.set(3,3,-S.get(0,0)-S.get(1,1)+S.get(2,2));
+		
+		SymmPackEVD evd = new SymmPackEVD(4, true, true);
+		evd.factor(N);
+		
+		Matrix eigVec = evd.getEigenvectors();
+		double eigVal[] = evd.getEigenvalues();
+		
+		int indexMaxEigVal = 0;
+		double maxEigVal = eigVal[indexMaxEigVal];
+		for (int i=indexMaxEigVal+1; i<eigVal.length; i++) {
+			if (maxEigVal < eigVal[i]) {
+				maxEigVal = eigVal[i];
+				indexMaxEigVal = i;
+			}
+		}
+		
+		double q0 = eigVec.get(0, indexMaxEigVal);
+		double q1 = eigVec.get(1, indexMaxEigVal);
+		double q2 = eigVec.get(2, indexMaxEigVal);
+		double q3 = eigVec.get(3, indexMaxEigVal);
+		
+		double r11 = 2.0*q0*q0-1.0+2.0*q1*q1;
+		double r12 = 2.0*(q1*q2-q0*q3);
+		double r13 = 2.0*(q1*q3+q0*q2);
+		
+		double r21 = 2.0*(q1*q2+q0*q3);
+		double r22 = 2.0*q0*q0-1.0+2.0*q2*q2;
+		double r23 = 2.0*(q2*q3-q0*q1);
+		
+		double r31 = 2.0*(q1*q3-q0*q2);
+		double r32 = 2.0*(q2*q3+q0*q1);
+		double r33 = 2.0*q0*q0-1.0+2.0*q3*q3;
+		
+		double tx = X0 - (r11*x0 + r12*y0 + r13*z0);
+		double ty = Y0 - (r21*x0 + r22*y0 + r23*z0);
+		double tz = Z0 - (r31*x0 + r32*y0 + r33*z0);
+		
+		DenseMatrix R = new DenseMatrix(new double[][] {
+			{r11, r12, r13},
+			{r21, r22, r23},
+			{r31, r32, r33},
+		});
+		
+		double eulerAngles[] = MathExtension.rotationMatrix3D2EulerAngles(R, EulerAngleConventionType.XYZ);
+		double omega = eulerAngles[0];
+		double phi   = eulerAngles[1];
+		double kappa = eulerAngles[2];
+		
+		Orientation orientation = new Orientation(TYPE.RIGID_BODY);
+		orientation.get(ParameterType.RIGID_BODY_COORDINATE_X).setValue(tx);
+		orientation.get(ParameterType.RIGID_BODY_COORDINATE_Y).setValue(ty);
+		orientation.get(ParameterType.RIGID_BODY_COORDINATE_Z).setValue(tz);
+		
+		orientation.get(ParameterType.RIGID_BODY_OMEGA).setValue(omega);
+		orientation.get(ParameterType.RIGID_BODY_PHI).setValue(phi);
+		orientation.get(ParameterType.RIGID_BODY_KAPPA).setValue(kappa);
+		
+		return orientation;
+	}
 }
 
